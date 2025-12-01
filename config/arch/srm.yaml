@@ -1,0 +1,32 @@
+name: recursive_reasoning.srm@SimpleRecursiveModel_ACTV1
+loss:
+  name: losses@ACTLossHead
+  loss_type: stablemax_cross_entropy
+
+halt_exploration_prob: 0.1
+halt_max_steps: 16
+
+# SRM-specific: No H_cycles, only L_cycles
+L_cycles: 18
+
+H_layers: 0  # ignored in SRM
+L_layers: 2
+
+hidden_size: 512
+num_heads: 8  # min(2, hidden_size // 64)
+expansion: 4
+
+puzzle_emb_ndim: ${.hidden_size}
+
+pos_encodings: none  # SRM default: no positional encodings
+forward_dtype: bfloat16
+
+mlp_t: True  # use mlp on L instead of transformer
+puzzle_emb_len: 16  # if non-zero, its specified to this value
+no_ACT_continue: True  # No continue ACT loss, only use the sigmoid of the halt which makes much more sense
+
+# SRM-specific config
+context_type: context_fzL0  # "context_zL0", "context_fzL0", "context_fnewzL0", "context_zH0", "context_fzH0", "context_zero"
+carry_type: zH_final_feat  # "zH_final_feat", "zH_none"
+truncBP_n: 3  # Number of L_cycles iterations with grad enabled. -1 means no truncation (all iterations with grad)
+
