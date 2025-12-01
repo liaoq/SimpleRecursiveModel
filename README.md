@@ -1,37 +1,73 @@
-# Less is More: Recursive Reasoning with Tiny Networks
+# Simple Recursive Model (SRM)
 
-This is the codebase for the paper: "Less is More: Recursive Reasoning with Tiny Networks". TRM is a recursive reasoning approach that achieves amazing scores of 45% on ARC-AGI-1 and 8% on ARC-AGI-2 using a tiny 7M parameters neural network.
+This repository contains the implementation of the Simple Recursive Model (SRM), a simplified recursive reasoning architecture that achieves comparable performance to hierarchical reasoning models (HRM/TRM) with a simpler design.
 
-[Paper](https://arxiv.org/abs/2510.04871)
+## Overview
 
-### Motivation
+The Simple Recursive Model (SRM) simplifies the hierarchical architecture of HRM/TRM by replacing dual states with a single state augmented with skip connections. The "S" in SRM can be interpreted as both "Simple" and "Skip-connection/Single-state".
 
-Tiny Recursion Model (TRM) is a recursive reasoning model that achieves amazing scores of 45% on ARC-AGI-1 and 8% on ARC-AGI-2 with a tiny 7M parameters neural network. The idea that one must rely on massive foundational models trained for millions of dollars by some big corporation in order to achieve success on hard tasks is a trap. Currently, there is too much focus on exploiting LLMs rather than devising and expanding new lines of direction. With recursive reasoning, it turns out that “less is more”: you don’t always need to crank up model size in order for a model to reason and solve hard problems. A tiny model pretrained from scratch, recursing on itself and updating its answers over time, can achieve a lot without breaking the bank.
+### Key Features
 
-This work came to be after I learned about the recent innovative Hierarchical Reasoning Model (HRM). I was amazed that an approach using small models could do so well on hard tasks like the ARC-AGI competition (reaching 40% accuracy when normally only Large Language Models could compete). But I kept thinking that it is too complicated, relying too much on biological arguments about the human brain, and that this recursive reasoning process could be greatly simplified and improved. Tiny Recursion Model (TRM) simplifies recursive reasoning to its core essence, which ultimately has nothing to do with the human brain, does not require any mathematical (fixed-point) theorem, nor any hierarchy.
+- **Single State Architecture**: SRM maintains only one state `z`, eliminating the need for separate high-level and low-level modules used in HRM/TRM
+- **Skip Connections**: Uses skip connections from earlier timesteps to access information across different timescales, replacing the hierarchical cycles of HRM/TRM
+- **Truncated Backpropagation**: Enables efficient training with many iterations by only computing gradients through the last few iterations
+- **Simplified Design**: Reduces architectural complexity while maintaining core recursive reasoning capability
 
-### How TRM works
+## Motivation
 
-<p align="center">
-  <img src="https://AlexiaJM.github.io/assets/images/TRM_fig.png" alt="TRM"  style="width: 30%;">
-</p>
+Hierarchical Reasoning Models (HRM) and Tiny Recursive Models (TRM) achieve strong performance on challenging reasoning tasks by maintaining two separate carryover states (`z_L` and `z_H`) that operate at different timescales. However, the necessity of this dual-state architecture remains unclear.
 
-Tiny Recursion Model (TRM) recursively improves its predicted answer y with a tiny network. It starts with the embedded input question x and initial embedded answer y and latent z. For up to K improvements steps, it tries to improve its answer y. It does so by i) recursively updating n times its latent z given the question x, current answer y, and current latent z (recursive reasoning), and then ii) updating its answer y given the current answer y and current latent z. This recursive process allows the model to progressively improve its answer (potentially addressing any errors from its previous answer) in an extremely parameter-efficient manner while minimizing overfitting.
+SRM is based on the hypothesis that the benefit of `z_H` in HRM/TRM stems not from representing fundamentally different information, but rather from providing access to information from earlier timesteps—a function that can be equivalently achieved through skip connections. By replacing the hierarchical architecture with skip connections, SRM achieves comparable performance with a simpler design.
 
-### Requirements
+## How SRM Works
+
+SRM maintains a single state `z` and performs `N` iterations of a recursive core function `f`. At each iteration, the model computes a context vector from an earlier state (typically the initial state `z^0`), which is then added to the input before applying the recursive core:
+
+```
+context = f(z^0)  or  f_new(z^0)  (transformed skip connection)
+z^i = f(z^{i-1}, input + context)
+```
+
+The model uses truncated backpropagation, where the first `(N - T)` iterations run without gradients, and only the last `T` iterations have gradients enabled. This approach:
+- Reduces memory requirements from `O(N)` to `O(T)`
+- Allows training with many iterations while maintaining computational efficiency
+- Empirically works well even with very small `T` (e.g., `T = 2` or `T = 3`)
+
+### Architecture Components
+
+1. **Input Embedding Network** `f_I(·)`: Projects inputs into a working representation
+2. **Recursive Core Function** `f(·)`: Updates the state (implemented as a transformer or MLP block)
+3. **Output Head** `f_O(·)`: Produces predictions from the final state
+
+### Context Types
+
+SRM supports different context computation strategies:
+- `context_zL0`: Uses initial `z_L` state
+- `context_fzL0`: Uses `f(z_L0)` - transformed initial `z_L`
+- `context_zH0`: Uses initial `z_H` state (for equivalence with TRM H_cycles=1)
+- `context_fzH0`: Uses `f(z_H0)` - transformed initial `z_H`
+
+## Key Differences from TRM
+
+1. **Single vs. Dual State**: SRM maintains only one state `z`, while TRM maintains both `z_L` and `z_H`
+2. **Skip Connections vs. Hierarchical Cycles**: SRM uses skip connections to access earlier states, while TRM uses high-level cycles where `z_H` is updated less frequently
+3. **No H_cycles**: SRM only uses L_cycles iterations, eliminating the nested H/L loop structure
+4. **Simplified Forward Pass**: Single loop structure instead of nested loops
+
+## Requirements
 
 - Python 3.10 (or similar)
-- Cuda 12.6.0 (or similar)
+- CUDA 12.6.0 (or similar)
 
 ```bash
 pip install --upgrade pip wheel setuptools
-pip install --pre --upgrade torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu126 # install torch based on your cuda version
-pip install -r requirements.txt # install requirements
-pip install --no-cache-dir --no-build-isolation adam-atan2 
-wandb login YOUR-LOGIN # login if you want the logger to sync results to your Weights & Biases (https://wandb.ai/)
+pip install --pre --upgrade torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu126
+pip install -r requirements.txt
+pip install --no-cache-dir --no-build-isolation adam-atan2
+wandb login YOUR-LOGIN  # Optional: for Weights & Biases logging
 ```
 
-### Dataset Preparation
+## Dataset Preparation
 
 ```bash
 # ARC-AGI-1
@@ -48,121 +84,74 @@ python -m dataset.build_arc_dataset \
   --subsets training2 evaluation2 concept \
   --test-set-name evaluation2
 
-## Note: You cannot train on both ARC-AGI-1 and ARC-AGI-2 and evaluate them both because ARC-AGI-2 training data contains some ARC-AGI-1 eval data
-
 # Sudoku-Extreme
-python dataset/build_sudoku_dataset.py --output-dir data/sudoku-extreme-1k-aug-1000  --subsample-size 1000 --num-aug 1000  # 1000 examples, 1000 augments
+python dataset/build_sudoku_dataset.py \
+  --output-dir data/sudoku-extreme-1k-aug-1000 \
+  --subsample-size 1000 \
+  --num-aug 1000
 
 # Maze-Hard
-python dataset/build_maze_dataset.py # 1000 examples, 8 augments
+python dataset/build_maze_dataset.py
+```
+
+## Usage
+
+The SRM model can be configured with additional parameters compared to TRM:
+
+```python
+config = {
+    # Standard configuration
+    "L_cycles": 3,  # Number of recursive iterations
+    "context_type": "context_zH0",  # Context computation strategy
+    "carry_type": "zH_final_feat",  # How to handle z_H
+    "truncBP_n": 2,  # Number of iterations with gradients enabled
+    # ... other standard config parameters ...
+}
 ```
 
 ## Experiments
 
-### ARC-AGI-1 (assuming 4 H-100 GPUs):
+Example training command for Sudoku-Extreme:
 
 ```bash
-run_name="pretrain_att_arc1concept_4"
-torchrun --nproc-per-node 4 --rdzv_backend=c10d --rdzv_endpoint=localhost:0 --nnodes=1 pretrain.py \
-arch=trm \
-data_paths="[data/arc1concept-aug-1000]" \
-arch.L_layers=2 \
-arch.H_cycles=3 arch.L_cycles=4 \
-+run_name=${run_name} ema=True
-
-```
-
-*Runtime:* ~3 days
-
-### ARC-AGI-2 (assuming 4 H-100 GPUs):
-
-```bash
-run_name="pretrain_att_arc2concept_4"
-torchrun --nproc-per-node 4 --rdzv_backend=c10d --rdzv_endpoint=localhost:0 --nnodes=1 pretrain.py \
-arch=trm \
-data_paths="[data/arc2concept-aug-1000]" \
-arch.L_layers=2 \
-arch.H_cycles=3 arch.L_cycles=4 \
-+run_name=${run_name} ema=True
-
-```
-
-*Runtime:* ~3 days
-
-### Sudoku-Extreme (assuming 1 L40S GPU):
-
-```bash
-run_name="pretrain_mlp_t_sudoku"
+run_name="pretrain_srm_sudoku"
 python pretrain.py \
-arch=trm \
-data_paths="[data/sudoku-extreme-1k-aug-1000]" \
-evaluators="[]" \
-epochs=50000 eval_interval=5000 \
-lr=1e-4 puzzle_emb_lr=1e-4 weight_decay=1.0 puzzle_emb_weight_decay=1.0 \
-arch.mlp_t=True arch.pos_encodings=none \
-arch.L_layers=2 \
-arch.H_cycles=3 arch.L_cycles=6 \
-+run_name=${run_name} ema=True
-
-run_name="pretrain_att_sudoku"
-python pretrain.py \
-arch=trm \
-data_paths="[data/sudoku-extreme-1k-aug-1000]" \
-evaluators="[]" \
-epochs=50000 eval_interval=5000 \
-lr=1e-4 puzzle_emb_lr=1e-4 weight_decay=1.0 puzzle_emb_weight_decay=1.0 \
-arch.L_layers=2 \
-arch.H_cycles=3 arch.L_cycles=6 \
-+run_name=${run_name} ema=True
+  arch=srm \
+  data_paths="[data/sudoku-extreme-1k-aug-1000]" \
+  evaluators="[]" \
+  epochs=50000 \
+  eval_interval=5000 \
+  lr=1e-4 \
+  puzzle_emb_lr=1e-4 \
+  weight_decay=1.0 \
+  puzzle_emb_weight_decay=1.0 \
+  arch.L_layers=2 \
+  arch.L_cycles=6 \
+  arch.context_type=context_fzL0 \
+  arch.truncBP_n=2 \
+  +run_name=${run_name} \
+  ema=True
 ```
 
-*Runtime:* < 36 hours
+## Results
 
-### Maze-Hard (assuming 4 L40S GPUs):
+Experiments on Sudoku solving demonstrate that:
+- Skip connections with transformed states (via `f(z)` or `f_new(z)`) can match TRM baseline performance
+- Truncated backpropagation through just 2-3 iterations is sufficient for effective training
+- The simplified architecture maintains core recursive reasoning capability while reducing complexity
 
-```bash
-run_name="pretrain_att_maze30x30"
-torchrun --nproc-per-node 4 --rdzv_backend=c10d --rdzv_endpoint=localhost:0 --nnodes=1 pretrain.py \
-arch=trm \
-data_paths="[data/maze-30x30-hard-1k]" \
-evaluators="[]" \
-epochs=50000 eval_interval=5000 \
-lr=1e-4 puzzle_emb_lr=1e-4 weight_decay=1.0 puzzle_emb_weight_decay=1.0 \
-arch.L_layers=2 \
-arch.H_cycles=3 arch.L_cycles=4 \
-+run_name=${run_name} ema=True
-```
+## Implementation Notes
 
-*Runtime:* < 24 hours
+The SRM implementation is located in `models/recursive_reasoning/srm.py`. For detailed implementation notes and equivalence with TRM, see the code comments and documentation.
 
-## Reference
+## References
 
-If you find our work useful, please consider citing:
+This codebase is adapted from Tiny Recursive Models (TRM). If you find this work useful, please consider citing the relevant papers:
 
-```bibtex
-@misc{jolicoeurmartineau2025morerecursivereasoningtiny,
-      title={Less is More: Recursive Reasoning with Tiny Networks}, 
-      author={Alexia Jolicoeur-Martineau},
-      year={2025},
-      eprint={2510.04871},
-      archivePrefix={arXiv},
-      primaryClass={cs.LG},
-      url={https://arxiv.org/abs/2510.04871}, 
-}
-```
+- Simple Recursive Model (SRM) - *Paper in preparation*
+- Tiny Recursive Model (TRM): [Less is More: Recursive Reasoning with Tiny Networks](https://arxiv.org/abs/2510.04871)
+- Hierarchical Reasoning Model (HRM): [Hierarchical Reasoning Model](https://arxiv.org/abs/2506.21734)
 
-and the Hierarchical Reasoning Model (HRM):
+## License
 
-```bibtex
-@misc{wang2025hierarchicalreasoningmodel,
-      title={Hierarchical Reasoning Model}, 
-      author={Guan Wang and Jin Li and Yuhao Sun and Xing Chen and Changling Liu and Yue Wu and Meng Lu and Sen Song and Yasin Abbasi Yadkori},
-      year={2025},
-      eprint={2506.21734},
-      archivePrefix={arXiv},
-      primaryClass={cs.AI},
-      url={https://arxiv.org/abs/2506.21734}, 
-}
-```
-
-This code is based on the Hierarchical Reasoning Model [code](https://github.com/sapientinc/HRM) and the Hierarchical Reasoning Model Analysis [code](https://github.com/arcprize/hierarchical-reasoning-model-analysis).
+See LICENSE file for details.
