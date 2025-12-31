@@ -148,7 +148,7 @@ The SRM implementation is located in `models/recursive_reasoning/srm.py`. For de
 
 This codebase is adapted from Tiny Recursive Models (TRM). If you find this work useful, please consider citing the relevant papers:
 
-- Simple Recursive Model (SRM) - *Paper in preparation*
+- Simple Recursive Model (SRM) - [Simple Recursive Model: Simplified, Single-State Reasoning with Skip Connections](https://osf.io/h2xm7)
 - Tiny Recursive Model (TRM): [Less is More: Recursive Reasoning with Tiny Networks](https://arxiv.org/abs/2510.04871)
 - Hierarchical Reasoning Model (HRM): [Hierarchical Reasoning Model](https://arxiv.org/abs/2506.21734)
 
